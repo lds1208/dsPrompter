@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Static Prompter</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #0f172a;
+            color: #f1f5f9;
+            margin: 0;
+            overflow-x: hidden;
+        }
+        .mirror {
+            transform: scaleX(-1);
+        }
+        /* Custom Scrollbar for dark theme */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+        .prompter-container {
+            scroll-behavior: auto;
+        }
+        /* Hide scrollbar in prompter mode for cleaner look if desired */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        input[type="range"] {
+            accent-color: #3b82f6;
+        }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen">
+        <!-- 1단계: 설정 화면 (Setup View) -->
+        <div v-if="!isStarted" class="max-w-4xl mx-auto px-4 py-8 md:py-16">
+            <header class="mb-10 text-center">
+                <h1 class="text-3xl md:text-4xl font-bold text-white mb-2">Prompter</h1>
+                <p class="text-slate-400">대본을 입력하고 옵션을 설정하여 프롬프터를 시작하세요.</p>
+            </header>
+
+            <main class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- 대본 입력 영역 -->
+                <div class="lg:col-span-2 space-y-4">
+                    <label class="block text-sm font-semibold text-slate-300">대본 입력</label>
+                    <textarea 
+                        v-model="script" 
+                        placeholder="여기에 대본을 붙여넣으세요..." 
+                        class="w-full h-64 md:h-96 p-4 rounded-xl bg-slate-800 border border-slate-700 focus:ring-2 focus:ring-blue-500 focus:outline-none text-lg resize-none transition-all"
+                    ></textarea>
+                </div>
+
+                <!-- 설정 제어 영역 -->
+                <div class="space-y-6 bg-slate-800/50 p-6 rounded-xl border border-slate-700 h-fit">
+                    <h2 class="text-lg font-bold border-b border-slate-700 pb-3 mb-4">설정 옵션</h2>
+                    
+                    <!-- 글자 크기 -->
+                    <div class="space-y-2">
+                        <div class="flex justify-between items-center">
+                            <label class="text-sm font-medium text-slate-400">글자 크기</label>
+                            <span class="text-blue-400 font-bold">{{ fontSize }}px</span>
+                        </div>
+                        <input type="range" v-model="fontSize" min="20" max="120" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <!-- 스크롤 속도 -->
+                    <div class="space-y-2">
+                        <div class="flex justify-between items-center">
+                            <label class="text-sm font-medium text-slate-400">스크롤 속도</label>
+                            <span class="text-blue-400 font-bold">{{ speed }}</span>
+                        </div>
+                        <input type="range" v-model="speed" min="1" max="20" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                    </div>
+
+                    <!-- 좌우 반전 토글 -->
+                    <div class="flex items-center justify-between py-2">
+                        <label class="text-sm font-medium text-slate-400">좌우 반전 (Mirror)</label>
+                        <button 
+                            @click="isMirrored = !isMirrored"
+                            :class="isMirrored ? 'bg-blue-600' : 'bg-slate-600'"
+                            class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none"
+                        >
+                            <span :class="isMirrored ? 'translate-x-6' : 'translate-x-1'" class="inline-block h-4 w-4 transform rounded-full bg-white transition-transform"></span>
+                        </button>
+                    </div>
+
+                    <!-- 시작 버튼 -->
+                    <button 
+                        @click="startPrompter" 
+                        :disabled="!script.trim()"
+                        class="w-full py-4 mt-4 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-bold rounded-xl transition-all shadow-lg shadow-blue-900/20 active:scale-[0.98]"
+                    >
+                        프롬프터 시작하기
+                    </button>
+                </div>
+            </main>
+        </div>
+
+        <!-- 2단계: 프롬프터 실행 화면 (Prompter View) -->
+        <div v-else class="relative min-h-screen bg-black">
+            <!-- 진행률 바 (상단 고정) -->
+            <div class="fixed top-0 left-0 w-full h-1 bg-slate-900 z-50">
+                <div 
+                    class="h-full bg-blue-500 transition-all duration-150" 
+                    :style="{ width: progress + '%' }"
+                ></div>
+            </div>
+
+            <!-- 현재 위치 표시 가이드 (중앙 좌우 화살표 느낌) -->
+            <div class="fixed top-1/2 left-0 w-full flex justify-between px-4 pointer-events-none z-40 opacity-50">
+                <div class="text-blue-500 text-4xl">▶</div>
+                <div class="text-blue-500 text-4xl">◀</div>
+            </div>
+
+            <!-- 텍스트 영역 -->
+            <div 
+                ref="prompterArea"
+                class="prompter-container pt-[40vh] pb-[60vh] px-8 md:px-24 text-center break-words leading-relaxed"
+                :class="{ 'mirror': isMirrored }"
+                :style="{ fontSize: fontSize + 'px' }"
+            >
+                <div class="whitespace-pre-wrap font-semibold">
+                    {{ script }}
+                </div>
+            </div>
+
+            <!-- 컨트롤 플로팅 메뉴 -->
+            <div class="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-4 px-6 py-3 bg-slate-900/80 backdrop-blur-md rounded-full border border-slate-700 shadow-2xl z-50">
+                <button @click="togglePlay" class="p-2 hover:bg-slate-800 rounded-full transition-colors text-white">
+                    <svg v-if="!isPlaying" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <svg v-else xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                
+                <div class="w-px h-6 bg-slate-700"></div>
+                
+                <div class="flex items-center gap-2 text-sm font-medium text-slate-300">
+                    <span>{{ Math.round(progress) }}%</span>
+                </div>
+
+                <div class="w-px h-6 bg-slate-700"></div>
+
+                <button @click="stopPrompter" class="px-4 py-1.5 bg-red-600/20 hover:bg-red-600/40 text-red-400 text-sm font-bold rounded-lg border border-red-600/30 transition-all">
+                    종료
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, onUnmounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const script = ref('');
+                const fontSize = ref(50);
+                const speed = ref(5);
+                const isMirrored = ref(false);
+                const isStarted = ref(false);
+                const isPlaying = ref(false);
+                const progress = ref(0);
+                const prompterArea = ref(null);
+                
+                let animationId = null;
+                let currentScrollY = 0;
+
+                const startPrompter = () => {
+                    if (!script.value.trim()) return;
+                    isStarted.value = true;
+                    isPlaying.value = true;
+                    currentScrollY = 0;
+                    window.scrollTo(0, 0);
+                    
+                    nextTick(() => {
+                        requestAnimationFrame(scrollLoop);
+                        window.addEventListener('scroll', updateProgress);
+                    });
+                };
+
+                const stopPrompter = () => {
+                    isStarted.value = false;
+                    isPlaying.value = false;
+                    cancelAnimationFrame(animationId);
+                    window.removeEventListener('scroll', updateProgress);
+                };
+
+                const togglePlay = () => {
+                    isPlaying.value = !isPlaying.value;
+                    if (isPlaying.value) {
+                        requestAnimationFrame(scrollLoop);
+                    } else {
+                        cancelAnimationFrame(animationId);
+                    }
+                };
+
+                const scrollLoop = () => {
+                    if (!isPlaying.value) return;
+
+                    // 속도에 따른 스크롤 이동량 계산 (속도 1~20 -> 0.5px~10px per frame 가량)
+                    const increment = speed.value * 0.2;
+                    currentScrollY += increment;
+                    window.scrollTo(0, currentScrollY);
+
+                    // 문서 끝에 도달하면 정지
+                    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                    if (currentScrollY >= maxScroll) {
+                        isPlaying.value = false;
+                        return;
+                    }
+
+                    animationId = requestAnimationFrame(scrollLoop);
+                };
+
+                const updateProgress = () => {
+                    const scrollHeight = document.documentElement.scrollHeight;
+                    const clientHeight = window.innerHeight;
+                    const scrollTop = window.scrollY;
+                    
+                    if (scrollHeight - clientHeight <= 0) {
+                        progress.value = 0;
+                    } else {
+                        const p = (scrollTop / (scrollHeight - clientHeight)) * 100;
+                        progress.value = Math.min(100, Math.max(0, p));
+                    }
+                };
+
+                // 키보드 제어 (Space: 재생/정지, Esc: 종료)
+                const handleKeydown = (e) => {
+                    if (!isStarted.value) return;
+                    
+                    if (e.code === 'Space') {
+                        e.preventDefault();
+                        togglePlay();
+                    } else if (e.code === 'Escape') {
+                        stopPrompter();
+                    }
+                };
+
+                onMounted(() => {
+                    window.addEventListener('keydown', handleKeydown);
+                });
+
+                onUnmounted(() => {
+                    window.removeEventListener('keydown', handleKeydown);
+                    cancelAnimationFrame(animationId);
+                });
+
+                return {
+                    script, fontSize, speed, isMirrored, isStarted, isPlaying, progress,
+                    prompterArea, startPrompter, stopPrompter, togglePlay
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
