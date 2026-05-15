@@ -143,21 +143,27 @@
             </div>
 
             <!-- 컨트롤 플로팅 메뉴 -->
-            <div class="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-4 px-6 py-3 bg-slate-900/80 backdrop-blur-md rounded-full border border-slate-700 shadow-2xl z-50">
-                <button @click="togglePlay" class="p-2 hover:bg-slate-800 rounded-full transition-colors text-white">
-                    <svg v-if="!isPlaying" xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                    <svg v-else xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            <div class="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2 bg-slate-900/80 backdrop-blur-md rounded-full border border-slate-700 shadow-2xl z-50">
+                <button @click="togglePlay" class="p-1.5 hover:bg-slate-800 rounded-full transition-colors text-white">
+                    <svg v-if="!isPlaying" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <svg v-else xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
                 </button>
                 
-                <div class="w-px h-6 bg-slate-700"></div>
+                <div class="w-px h-5 bg-slate-700"></div>
                 
-                <div class="flex items-center gap-2 text-sm font-medium text-slate-300">
-                    <span>{{ Math.round(progress) }}%</span>
+                <div class="flex items-center gap-1 text-sm font-medium text-slate-300">
+                    <input 
+                        type="number" 
+                        :value="Math.round(progress)" 
+                        @input="e => jumpToProgress(e.target.value)"
+                        class="w-12 bg-transparent text-center focus:outline-none focus:text-blue-400 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    >
+                    <span class="text-xs text-slate-500">%</span>
                 </div>
 
-                <div class="w-px h-6 bg-slate-700"></div>
+                <div class="w-px h-5 bg-slate-700"></div>
 
-                <button @click="stopPrompter" class="px-4 py-1.5 bg-red-600/20 hover:bg-red-600/40 text-red-400 text-sm font-bold rounded-lg border border-red-600/30 transition-all">
+                <button @click="stopPrompter" class="px-3 py-1 bg-red-600/20 hover:bg-red-600/40 text-red-400 text-xs font-bold rounded-lg border border-red-600/30 transition-all">
                     종료
                 </button>
             </div>
@@ -202,6 +208,13 @@
                 };
 
                 const togglePlay = () => {
+                    // 맨 마지막에 도달했을 때 다시 재생을 누르면 처음으로 이동
+                    if (!isPlaying.value && progress.value >= 99.9) {
+                        currentScrollY = 0;
+                        window.scrollTo(0, 0);
+                        progress.value = 0;
+                    }
+
                     isPlaying.value = !isPlaying.value;
                     if (isPlaying.value) {
                         requestAnimationFrame(scrollLoop);
@@ -210,10 +223,23 @@
                     }
                 };
 
+                const jumpToProgress = (p) => {
+                    const targetPercent = Math.min(100, Math.max(0, parseFloat(p) || 0));
+                    const scrollHeight = document.documentElement.scrollHeight;
+                    const clientHeight = window.innerHeight;
+                    const maxScroll = scrollHeight - clientHeight;
+                    
+                    if (maxScroll > 0) {
+                        currentScrollY = (targetPercent / 100) * maxScroll;
+                        window.scrollTo(0, currentScrollY);
+                        progress.value = targetPercent;
+                    }
+                };
+
                 const scrollLoop = () => {
                     if (!isPlaying.value) return;
 
-                    // 속도에 따른 스크롤 이동량 계산 (속도 1~20 -> 0.5px~10px per frame 가량)
+                    // 속도에 따른 스크롤 이동량 계산
                     const increment = speed.value * 0.2;
                     currentScrollY += increment;
                     window.scrollTo(0, currentScrollY);
@@ -222,6 +248,7 @@
                     const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
                     if (currentScrollY >= maxScroll) {
                         isPlaying.value = false;
+                        progress.value = 100;
                         return;
                     }
 
@@ -229,6 +256,9 @@
                 };
 
                 const updateProgress = () => {
+                    // 사용자가 직접 스크롤할 때 currentScrollY 동기화
+                    currentScrollY = window.scrollY;
+
                     const scrollHeight = document.documentElement.scrollHeight;
                     const clientHeight = window.innerHeight;
                     const scrollTop = window.scrollY;
@@ -264,7 +294,7 @@
 
                 return {
                     script, fontSize, speed, isMirrored, isStarted, isPlaying, progress,
-                    prompterArea, startPrompter, stopPrompter, togglePlay
+                    prompterArea, startPrompter, stopPrompter, togglePlay, jumpToProgress
                 };
             }
         }).mount('#app');
